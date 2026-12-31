@@ -1,0 +1,48 @@
+name: 🔄 Sync upstream cloud-mail
+
+on:
+  schedule:
+    # 每天 UTC 02:00（北京时间 10:00）自动同步上游 maillab/cloud-mail
+    - cron: "0 2 * * *"
+  workflow_dispatch:
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - name: Checkout fork
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Merge upstream main
+        id: merge
+        run: |
+          git remote add upstream https://github.com/maillab/cloud-mail.git
+          git fetch upstream main
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          BEFORE=$(git rev-parse HEAD)
+          if git merge --no-edit upstream/main; then
+            AFTER=$(git rev-parse HEAD)
+            if [ "$BEFORE" != "$AFTER" ]; then
+              git push origin main
+              echo "changed=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "Already up to date."
+              echo "changed=false" >> "$GITHUB_OUTPUT"
+            fi
+          else
+            echo "::error::Merge conflict with upstream/main. Resolve manually in the fork."
+            exit 1
+          fi
+
+      - name: Trigger deploy workflow
+        if: steps.merge.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh workflow run deploy-cloudflare.yml --repo "${{ github.repository }}" --ref main
